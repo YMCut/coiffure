@@ -31,6 +31,8 @@ app.use(express.json());
 
 const ADMIN_KEY = process.env.ADMIN_KEY || "Younes63";
 const CALENDAR_ID = "msallaky@gmail.com";
+// Adresse qui reçoit un e-mail à chaque nouveau rendez-vous
+const NOTIFY_EMAIL = "ymcut63@gmail.com";
 
 // =======================================================
 // 2. E-MAILS (THÈME MARRON / BLANC, comme le site)
@@ -108,6 +110,25 @@ function confirmationEmail(data) {
       <p style="margin:24px 0 6px; font-size:15px;">Paiement en espèces uniquement.</p>
       <p style="margin:0; font-size:15px; color:${MAIL.muted};">Snapchat <b style="color:${MAIL.brown};">ym.cut</b> &nbsp;·&nbsp; Instagram <a href="https://www.instagram.com/ym._ct/" style="color:${MAIL.brown}; font-weight:bold;">ym._ct</a></p>`,
       `Un empêchement ? Prévenez-nous au moins 24 h à l’avance : un rendez-vous non annulé bloque vos prochaines réservations.`);
+}
+
+function notificationEmail(data, clientEmail) {
+    return emailLayout(`
+      <h1 style="margin:0 0 14px; font-family:${MAIL.serif}; font-size:30px; font-weight:normal; color:${MAIL.brown};">Nouveau rendez-vous</h1>
+      <p style="margin:0 0 26px;">Un client vient de réserver. Il est déjà dans votre agenda.</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:${MAIL.paper}; border:1px solid ${MAIL.line}; border-radius:16px;">
+        <tr><td style="padding:6px 22px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="font-family:${MAIL.sans}; font-size:16px;">
+            ${detailRow("Client", escapeHtml(data.clientName))}
+            ${detailRow("Date", escapeHtml(formatDateFr(data.date)))}
+            ${detailRow("Heure", escapeHtml(data.time))}
+            ${detailRow("Prestation", escapeHtml(data.service || "Coupe classique"))}
+            ${detailRow("Téléphone", `<a href="tel:${escapeHtml(data.phone)}" style="color:${MAIL.brown};">${escapeHtml(data.phone)}</a>`)}
+            ${detailRow("E-mail", escapeHtml(clientEmail))}
+          </table>
+        </td></tr>
+      </table>`,
+      `Notification automatique – YM cut`);
 }
 
 function reminderEmail(data) {
@@ -323,11 +344,27 @@ app.post("/api/verify-confirm", async (req, res) => {
             headers: { "accept": "application/json", "api-key": process.env.MAIL_PASS, "content-type": "application/json" },
             body: JSON.stringify({
                 sender: { name: "YM cut", email: "coiffureym63@outlook.com" },
-                to: [{ email, name: data.clientName }, { email: "coiffureym63send@outlook.fr", name: "Confirmation" }],
+                to: [{ email, name: data.clientName }],
                 subject: "Confirmation de votre rendez-vous – YM cut",
                 htmlContent: confirmationEmail(data)
             })
         });
+
+        // Notification pour toi : un e-mail dédié à chaque nouveau rendez-vous (n'empêche jamais la réservation si l'envoi échoue)
+        try {
+            const dayShort = new Intl.DateTimeFormat("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })
+                .format(new Date(`${data.date}T12:00:00Z`));
+            await fetch("https://api.brevo.com/v3/smtp/email", {
+                method: "POST",
+                headers: { "accept": "application/json", "api-key": process.env.MAIL_PASS, "content-type": "application/json" },
+                body: JSON.stringify({
+                    sender: { name: "YM cut", email: "coiffureym63@outlook.com" },
+                    to: [{ email: NOTIFY_EMAIL, name: "YM cut" }],
+                    subject: `Nouveau RDV : ${dayShort} à ${data.time} – ${data.clientName}`,
+                    htmlContent: notificationEmail(data, email)
+                })
+            });
+        } catch (e) { console.error("Erreur notification RDV:", e); }
 
         await db.collection("temp_verifications").doc(email).delete();
         res.json({ success: true });
