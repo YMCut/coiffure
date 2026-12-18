@@ -669,6 +669,38 @@ app.delete("/api/admin/open-day/:date", checkAuth, async (req, res) => {
     } catch (e) { res.status(500).json({ error: "Erreur serveur" }); }
 });
 
+// Horaires exceptionnels : élargir (ou modifier) les heures d'un jour précis
+app.post("/api/admin/extra-hours", checkAuth, async (req, res) => {
+    const { date, start, end } = req.body;
+    const okTime = (t) => /^([01]\d|2[0-3]):(00|30)$/.test(String(t || ""));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) || !okTime(start) || !okTime(end)) {
+        return res.status(400).json({ error: "Date ou horaires invalides" });
+    }
+    if (end <= start) return res.status(400).json({ error: "L'heure de fin doit être après l'heure de début" });
+    try {
+        await db.collection("extra_hours").doc(date).set({ start, end, createdAt: new Date() });
+        res.json({ success: true, message: `Horaires du ${date} : ${start} – ${end}.` });
+    } catch (e) { res.status(500).json({ error: "Erreur serveur" }); }
+});
+
+// Remettre les horaires normaux pour un jour
+app.delete("/api/admin/extra-hours/:date", checkAuth, async (req, res) => {
+    try {
+        await db.collection("extra_hours").doc(req.params.date).delete();
+        res.json({ success: true });
+    } catch (e) { res.status(500).json({ error: "Erreur serveur" }); }
+});
+
+// Liste publique des horaires exceptionnels (lue par la page de réservation)
+app.get("/api/extra-hours", async (req, res) => {
+    try {
+        const snapshot = await db.collection("extra_hours").get();
+        const hours = {};
+        snapshot.docs.forEach(doc => { hours[doc.id] = { start: doc.data().start, end: doc.data().end }; });
+        res.json({ hours });
+    } catch (e) { res.json({ hours: {} }); }
+});
+
 app.get("/api/status", async (req, res) => {
     try {
         const doc = await db.collection("settings").doc("status").get();
