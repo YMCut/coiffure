@@ -321,9 +321,17 @@ app.post("/api/verify-confirm", async (req, res) => {
         const data = vDoc.data();
         const startISO = `${data.date}T${data.time}:00`;
         const [h, m] = data.time.split(':').map(Number);
-        const endH = String(m === 30 ? h + 1 : h).padStart(2, '0');
-        const endM = m === 30 ? '00' : '30';
-        const endISO = `${data.date}T${endH}:${endM}:00`;
+        let endISO;
+        if (h === 23 && m === 30) {
+            // Créneau de 23h30 : il se termine à minuit, donc le lendemain à 00:00
+            const next = new Date(`${data.date}T12:00:00Z`);
+            next.setUTCDate(next.getUTCDate() + 1);
+            endISO = `${next.toISOString().slice(0, 10)}T00:00:00`;
+        } else {
+            const endH = String(m === 30 ? h + 1 : h).padStart(2, '0');
+            const endM = m === 30 ? '00' : '30';
+            endISO = `${data.date}T${endH}:${endM}:00`;
+        }
         
         const gEvent = await calendar.events.insert({
             calendarId: CALENDAR_ID,
@@ -672,7 +680,8 @@ app.delete("/api/admin/open-day/:date", checkAuth, async (req, res) => {
 // Horaires exceptionnels : élargir (ou modifier) les heures d'un jour précis
 app.post("/api/admin/extra-hours", checkAuth, async (req, res) => {
     const { date, start, end } = req.body;
-    const okTime = (t) => /^([01]\d|2[0-3]):(00|30)$/.test(String(t || ""));
+    const okTime = (t) => /^(([01]\d|2[0-3]):(00|30)|24:00)$/.test(String(t || ""));
+    if (String(start) === "24:00") return res.status(400).json({ error: "Date ou horaires invalides" });
     if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || "")) || !okTime(start) || !okTime(end)) {
         return res.status(400).json({ error: "Date ou horaires invalides" });
     }
